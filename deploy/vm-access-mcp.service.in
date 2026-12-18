@@ -1,0 +1,38 @@
+[Unit]
+Description=vm-access-mcp MCP server (read-only ls/cat/tail on VMs over SSH)
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+# The credentials must be in place before it can start (README, Install).
+ConditionPathExists=/etc/vm-access-mcp/config.toml
+
+[Service]
+Restart=always
+RestartSec=5
+TimeoutStartSec=0
+
+# @IMAGE@ is replaced at build time with the exact image this RPM was built with.
+Environment=IMAGE=@IMAGE@
+
+# Pull as `software`, never root (root has no GHCR credentials on production
+# hosts), and only when the image is missing: the tag is pinned.
+ExecStartPre=/bin/sh -c 'docker image inspect "$IMAGE" >/dev/null 2>&1 || runuser -u software -- docker pull "$IMAGE" || { echo "Image $IMAGE is not on this host. As a docker-group user run: docker pull $IMAGE" >&2; exit 1; }'
+ExecStartPre=-/usr/bin/docker rm -f vm-access-mcp
+
+# Foreground `docker run --rm`: systemd owns the lifecycle. The container runs
+# as the vm-access-mcp system user, which alone can read /etc/vm-access-mcp
+# (the SSH key and config), mounted read-only. Host network so the DNS-rebinding
+# guard sees the host's own name.
+ExecStart=/bin/sh -c 'exec /usr/bin/docker run --rm --name vm-access-mcp \
+  --network host \
+  --user "$$(id -u vm-access-mcp):$$(id -g vm-access-mcp)" \
+  --read-only --tmpfs /tmp \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --env-file /etc/sysconfig/vm-access-mcp \
+  -v /etc/vm-access-mcp:/config:ro \
+  "$IMAGE"'
+
+ExecStop=/usr/bin/docker stop -t 10 vm-access-mcp
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,39 @@
+# vm-access-mcp deployment config: EXAMPLE ONLY, no real values.
+#
+# Copy to config.toml in the deployment directory (RPM: /etc/vm-access-mcp/,
+# container: the config/ directory next to vm-access-mcp.yaml) together with
+# the private key and known_hosts. All three are owned by the account the
+# server runs as, mode 600; the server refuses to start otherwise.
+# Never commit the real file: .gitignore excludes config.toml and keys.
+#
+# Only dev/test VMs: production hosts need ITOps-Cybersecurity registration
+# first (SWENG-PROC-001 section 8), and Claude has no production access.
+
+[defaults]
+# Login on the VMs: a dedicated, low-privilege account. root is refused.
+user = "mcpread"
+# Private key, relative to this file. Generate a dedicated one:
+#   ssh-keygen -t ed25519 -N '' -C vm-access-mcp -f id_ed25519
+# and put id_ed25519.pub in ~mcpread/.ssh/authorized_keys on each VM.
+private_key_file = "id_ed25519"
+# Or inline instead of a file:
+# private_key = '''<the whole key file, PEM text>'''
+# passphrase = ""   # only if the key has one
+
+# Required: host keys are always checked. Build it with ssh-keyscan and check
+# each fingerprint against the VM (ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub).
+known_hosts = "known_hosts"
+
+# Where ls and cat may look, and where tail may look. Symlinks are resolved
+# on the VM and must stay inside these too.
+read_paths = ["/var/log"]
+log_paths = ["/var/log"]
+
+# One section per VM; the name after "hosts." is what clients use.
+[hosts.example-dev]
+hostname = "example-dev.example.invalid"
+port = 22
+
+# [hosts.example-test]
+# hostname = "example-test.example.invalid"
+# read_paths = ["/var/log", "/opt/app/log"]   # per-host override

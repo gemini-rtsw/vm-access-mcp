@@ -1,0 +1,22 @@
+# vm-access-mcp as a plain container, for hosts with docker but no sudo (no
+# RPM, no systemd). Same hardening as the RPM's systemd unit. Deployment
+# directory layout:
+#   vm-access-mcp.yaml   this file
+#   vm-access-mcp.env    settings (IMAGE, MCP_TOKEN, ...), mode 600
+#   config/              config.toml, private key, known_hosts; mode 700/600
+# Start (RUN_AS: the owner of config/, normally you):
+#   RUN_AS=$(id -u):$(id -g) docker compose --env-file vm-access-mcp.env -f vm-access-mcp.yaml up -d
+services:
+  vm-access-mcp:
+    image: ${IMAGE:?set IMAGE in vm-access-mcp.env to the pinned image tag}
+    container_name: vm-access-mcp
+    restart: unless-stopped
+    user: ${RUN_AS:?run with RUN_AS=$(id -u):$(id -g)}
+    network_mode: host
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: vm-access-mcp.env
+    volumes:
+      - ./config:/config:ro
