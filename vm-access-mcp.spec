@@ -10,7 +10,7 @@
 %global appimage ghcr.io/gemini-rtsw/vm-access-mcp
 
 Name:      vm-access-mcp
-Version:   0.1.0
+Version:   0.2.0
 Release:   1.git%{git_hash}%{?dist}
 Summary:   MCP server for read-only investigation commands on VMs over SSH
 License:   Proprietary
@@ -73,8 +73,11 @@ exit 0
 %{_datadir}/%{name}/
 
 %changelog
+* Fri Dec 18 2026 Hawi Stecher - 0.2.0-1
+- Read-only investigation tools: head, wc, grep, host_info (uptime,
+  hostname, uname, free), df, ps, top, ss, who, last, systemctl status and
+  is-active, journalctl, rpm -q. Every remote command runs under timeout.
+
 * Thu Dec 17 2026 Hawi Stecher - 0.1.0-1
-- Initial package: read-only investigation tools over SSH (ls, cat, head,
-  tail, wc, grep, ps, top, host_info, df, ss, who, last, systemctl status
-  and is-active, journalctl, rpm -q), per-host path limits, HTTPS with a
-  bearer token.
+- Initial package: list_hosts, ls, cat and tail over SSH, read-only
+  allowlist, per-host path limits, HTTPS with a bearer token.
