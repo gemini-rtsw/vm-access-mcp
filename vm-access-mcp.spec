@@ -22,8 +22,9 @@ Requires(pre): shadow-utils
 
 %description
 Runs the vm-access-mcp container as a systemd service. It serves an MCP
-endpoint (http://<host>:8002/mcp, bearer token required) whose tools run a
-fixed, read-only command allowlist (ls, cat, tail) on configured VMs over SSH.
+endpoint over HTTPS (https://<host>:8002/mcp, certificate from IT, bearer
+token required) whose tools run a fixed, read-only command allowlist (ls,
+cat, tail) on configured VMs over SSH.
 The server holds the SSH key; clients name only a host and a path, limited
 per host to configured directories.
 
@@ -71,4 +72,4 @@ exit 0
 %changelog
 * Thu Dec 17 2026 Hawi Stecher - 0.1.0-1
 - Initial package: list_hosts, ls, cat and tail over SSH, read-only
-  allowlist, per-host path limits, bearer token on the HTTP endpoint.
+  allowlist, per-host path limits, HTTPS with a bearer token.

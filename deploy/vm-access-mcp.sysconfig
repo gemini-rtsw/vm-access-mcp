@@ -15,8 +15,17 @@ IMAGE=@IMAGE@
 # The server refuses to start in HTTP mode without one (32+ characters).
 MCP_TOKEN=
 
-# MCP endpoint: http://<this host>:MCP_PORT/mcp
+# MCP endpoint: https://<this host>:MCP_PORT/mcp
 MCP_PORT=8002
+
+# TLS: the certificate and key from IT, in the config directory next to
+# config.toml (RPM: /etc/vm-access-mcp/tls.crt and tls.key, owner
+# vm-access-mcp, key mode 600). tls.crt holds the server certificate first,
+# then any intermediate certificates. Paths are as the container sees them.
+# The server refuses to start without them. Plain HTTP (ALLOW_PLAIN_HTTP=1)
+# is for local development only: it would send MCP_TOKEN in clear text.
+TLS_CERT_FILE=/config/tls.crt
+TLS_KEY_FILE=/config/tls.key
 # Extra host names clients may use (space separated), e.g. a DNS alias.
 # The host's FQDN and short name are always allowed.
 MCP_ALLOWED_HOSTS=

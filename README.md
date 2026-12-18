@@ -15,13 +15,22 @@ That table is the whole allowlist (`ALLOWED` in `src/remote.py`, plus
 `readlink -e`, used internally to resolve symlinks before the path check).
 Anything that writes gets added later, on purpose, as its own tool.
 
-## Scope: dev/test VMs only
+## Deployment and scope
 
-Under SWENG-PROC-001 section 8, a team-built MCP server needs no registration
-only while it connects to dev/test systems with no production credentials.
-Register it with ITOps-Cybersecurity before pointing it at anything in
-production. Claude gets no access to production in any case (team working
-agreement).
+The server runs on a VM inside the bastion network, the only place that can
+reach the target VMs. IT opens its port (8002) to the team's workstations;
+clients connect directly over HTTPS, with a certificate from IT and the
+`MCP_TOKEN` bearer token. No SSH tunnels, no stdio over SSH.
+
+Gate before any production VM goes into `config.toml`:
+
+- Register the server with ITOps-Cybersecurity. Under SWENG-PROC-001
+  section 8, a team-built MCP server is exempt only while it connects to
+  dev/test systems and holds no production credentials.
+- The team working agreement gives Claude no access to production, not even
+  reads. Production hosts stay out until the team lead changes that rule.
+
+Until then, configure dev/test VMs only.
 
 ## How it stays read-only and contained
 
@@ -37,32 +46,33 @@ agreement).
   Use a dedicated low-privilege account on each VM: it is the real boundary.
 - Output is capped (`MAX_OUTPUT_BYTES`), each command times out
   (`CMD_TIMEOUT_S`), and at most `MAX_CONCURRENT` run at once.
-- The HTTP endpoint requires a bearer token (`MCP_TOKEN`) and only answers
-  requests addressed to the host's own name (DNS-rebinding guard).
+- The endpoint is HTTPS only: the server refuses to start without a valid
+  certificate and key (checked at start; it logs the names and expiry, and
+  warns 30 days ahead). It requires a bearer token (`MCP_TOKEN`) and only
+  answers requests addressed to the host's own name (DNS-rebinding guard).
 - Every command and every refusal is logged (`journalctl -u vm-access-mcp` or
   `docker logs vm-access-mcp`).
 
-## Credentials
+## Credentials and certificate
 
-The credentials go in the **deployment directory**, never in git:
+Everything secret or host-specific goes in the **config directory** on the
+server VM (RPM: `/etc/vm-access-mcp`, mounted read-only at `/config`;
+compose: `config/` next to the compose file), never in git:
 
-- `config.toml`: hosts, login user, key reference (format:
-  [`config.example.toml`](config.example.toml)),
-- the private key (`id_ed25519`), or inline in `config.toml`,
-- `known_hosts` for the VMs.
+| File | Holds | Mode |
+|---|---|---|
+| `config.toml` | hosts, login user, allowed paths ([`config.example.toml`](config.example.toml)) | 600 |
+| `id_ed25519` | SSH private key (or inline in `config.toml`) | 600 |
+| `known_hosts` | each VM's host key; required | 600 |
+| `tls.crt` | IT's certificate: server certificate first, then intermediates | 644 or 600 |
+| `tls.key` | its private key | 600 |
 
-`.gitignore` excludes these names. Each file must be mode 600 and owned by
-the account the server runs as; the server refuses to start otherwise.
+All owned by the account the server runs as; the server refuses to start if
+`config.toml`, the SSH key or the TLS key can be read by others.
+`.gitignore` excludes these names (and `*.key`, `*.pem`, `*.crt`, `*.env`).
 `MCP_TOKEN` is in the settings file (`/etc/sysconfig/vm-access-mcp` or
-`vm-access-mcp.env`), also mode 600.
-
-Make a dedicated key pair, and on each VM a low-privilege account that has
-the public key in its `authorized_keys`:
-
-```
-ssh-keygen -t ed25519 -N '' -C vm-access-mcp -f id_ed25519
-ssh-keyscan -t ed25519 <vm-fqdn> >> known_hosts   # then compare the fingerprint on the VM
-```
+`vm-access-mcp.env`), mode 600. The step-by-step setup is in the team doc
+"vm-access-mcp: access token and VM login setup".
 
 ## Install
 
@@ -70,23 +80,25 @@ CI (gemini-rtsw-ci, type C lightweight, EL9) builds two things from each
 commit on `main`: the image `ghcr.io/gemini-rtsw/vm-access-mcp:<version>-git<hash>`
 and an RPM pinned to it. Both ways of running it use the same settings file
 and the same container hardening (`--read-only`, `--cap-drop ALL`,
-`no-new-privileges`, credentials mounted read-only at `/config`).
+`no-new-privileges`, config directory mounted read-only at `/config`).
 
-### RPM and systemd (hosts with sudo)
+### RPM and systemd (the server VM, with sudo)
 
 ```
 sudo dnf install vm-access-mcp-<full NVR>
-sudo install -m 600 -o vm-access-mcp -g vm-access-mcp config.toml id_ed25519 known_hosts /etc/vm-access-mcp/
-sudo vi /etc/sysconfig/vm-access-mcp        # set MCP_TOKEN (openssl rand -hex 32)
+sudo install -m 600 -o vm-access-mcp -g vm-access-mcp config.toml id_ed25519 known_hosts tls.key /etc/vm-access-mcp/
+sudo install -m 644 -o vm-access-mcp -g vm-access-mcp tls.crt /etc/vm-access-mcp/
+sudo sh -c 'sed -i "s/^MCP_TOKEN=.*/MCP_TOKEN=$(openssl rand -hex 32)/" /etc/sysconfig/vm-access-mcp'
 sudo systemctl enable --now vm-access-mcp
-journalctl -u vm-access-mcp                 # "loaded N host(s): ..." then "Uvicorn running"
+journalctl -u vm-access-mcp   # "loaded N host(s)", "TLS certificate ... valid until", "Uvicorn running on https://"
 ```
 
 The RPM creates the `vm-access-mcp` system user; only it can read
 `/etc/vm-access-mcp`, and the container runs as that user. The unit pins its
 own image tag and pulls it as `software` when it is missing. Roll back with
 `sudo dnf downgrade vm-access-mcp-<previous full NVR>` and
-`sudo systemctl restart vm-access-mcp`.
+`sudo systemctl restart vm-access-mcp`. A new certificate from IT: replace
+`tls.crt` and `tls.key`, then restart.
 
 ### Container, no sudo
 
@@ -97,11 +109,12 @@ rpm2cpio vm-access-mcp-<NVR>.rpm | cpio -idm './usr/share/vm-access-mcp/*'
 docker save ghcr.io/gemini-rtsw/vm-access-mcp:<version>-git<hash> | gzip > vm-access-mcp-<version>-git<hash>.tar.gz
 ```
 
-On the target host, in the deployment directory:
+On the server VM, in the deployment directory:
 
 ```
-vm-access-mcp.yaml  vm-access-mcp.env  config/{config.toml,id_ed25519,known_hosts}
-chmod 700 config; chmod 600 config/* vm-access-mcp.env    # and set MCP_TOKEN
+vm-access-mcp.yaml  vm-access-mcp.env  config/{config.toml,id_ed25519,known_hosts,tls.crt,tls.key}
+chmod 700 config; chmod 600 config/* vm-access-mcp.env
+sed -i "s/^MCP_TOKEN=.*/MCP_TOKEN=$(openssl rand -hex 32)/" vm-access-mcp.env
 docker load -i vm-access-mcp-<version>-git<hash>.tar.gz
 RUN_AS=$(id -u):$(id -g) docker compose --env-file vm-access-mcp.env -f vm-access-mcp.yaml up -d
 docker logs vm-access-mcp
@@ -111,12 +124,20 @@ Don't run both ways on one host: they use the same container name and port.
 
 ### Connect a client
 
+If IT's certificate comes from an internal CA, Claude Code must trust that
+CA: save the CA certificate (e.g. `~/.claude/noirlab-it-ca.crt`) and set
+`"env": {"NODE_EXTRA_CA_CERTS": "<that path>"}` in `~/.claude/settings.json`
+(the same way the universe MCP server is set up). Then:
+
 ```
-claude mcp add -s user --transport http vm-access-mcp http://<host>:8002/mcp \
-  --header "Authorization: Bearer <MCP_TOKEN>"
+read -rsp 'vm-access-mcp token: ' VM_MCP_TOKEN; echo
+claude mcp add --transport http --scope user vm-access-mcp https://<server-vm-fqdn>:8002/mcp --header "Authorization: Bearer $VM_MCP_TOKEN"
+unset VM_MCP_TOKEN
 ```
 
-Then in a session: `list_hosts`, and `tail` of a log on one host.
+Use the name the certificate lists. Then in a session: `/mcp` shows it
+connected; ask for `list_hosts`. Never `--scope project`: that writes the
+token into the repo's `.mcp.json`.
 
 ## Develop
 
@@ -125,10 +146,14 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt httpx
 .venv/bin/python -m unittest discover -s tests          # offline safety-rule tests
 mkdir -p config && chmod 700 config                      # dev credentials (gitignored)
 .venv/bin/python src/server.py --config config/config.toml               # stdio
-MCP_TOKEN=... .venv/bin/python src/server.py --http --config config/config.toml
-MCP_TOKEN=... .venv/bin/python test_client.py http://localhost:8002/mcp <host> /var/log/messages
+MCP_TOKEN=... TLS_CERT_FILE=config/tls.crt TLS_KEY_FILE=config/tls.key \
+  .venv/bin/python src/server.py --http --config config/config.toml
+MCP_TOKEN=... MCP_CA_FILE=<test CA> .venv/bin/python test_client.py https://localhost:8002/mcp <host> /var/log/messages
 ./gemini-rtsw-ci/build_rpm.sh --profile lightweight --el 9
 ```
+
+`ALLOW_PLAIN_HTTP=1` serves plain HTTP for local tests without a certificate;
+never on the server VM.
 
 ## AI use
 

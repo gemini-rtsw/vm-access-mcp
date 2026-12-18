@@ -58,7 +58,7 @@ class Host:
                 "read_paths": list(self.read_paths), "log_paths": list(self.log_paths)}
 
 
-def _private(path: str) -> None:
+def check_private(path: str) -> None:
     st = os.stat(path)
     if not stat.S_ISREG(st.st_mode):
         raise ConfigError(f"{path} is not a regular file")
@@ -78,7 +78,7 @@ def _roots(value, where: str) -> tuple[str, ...]:
 
 
 def load(path: str) -> dict[str, Host]:
-    _private(path)
+    check_private(path)
     base = os.path.dirname(os.path.abspath(path))
     with open(path, "rb") as f:
         doc = tomllib.load(f)
@@ -114,7 +114,7 @@ def load(path: str) -> dict[str, Host]:
                 raise ConfigError(f"{where}: private_key: {e}") from None
         elif "private_key_file" in c:
             kpath = os.path.join(base, c["private_key_file"])
-            _private(kpath)
+            check_private(kpath)
             try:
                 key = asyncssh.read_private_key(kpath, c.get("passphrase"))
             except (asyncssh.KeyImportError, OSError, ValueError) as e:

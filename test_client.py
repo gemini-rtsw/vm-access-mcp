@@ -1,14 +1,17 @@
 """Call a running vm-access-mcp over HTTP, as an MCP client would.
 
-    MCP_TOKEN=... python test_client.py http://<server>:8002/mcp <host> <path>
+    MCP_TOKEN=... python test_client.py https://<server>:8002/mcp <host> <path>
 
 Lists the hosts, then runs ls, tail and cat on <path> (a file under the
-host's read_paths and log_paths) and prints the results.
+host's read_paths and log_paths) and prints the results. If the server's
+certificate comes from a CA your system does not trust (e.g. IT's internal
+CA), set MCP_CA_FILE to that CA's PEM file.
 """
 
 import asyncio
 import json
 import os
+import ssl
 import sys
 
 import httpx
@@ -18,7 +21,8 @@ from mcp.client.streamable_http import streamable_http_client
 
 async def main(url: str, host: str, path: str) -> None:
     headers = {"Authorization": f"Bearer {os.environ['MCP_TOKEN']}"}
-    async with httpx.AsyncClient(headers=headers, timeout=60) as http:
+    verify = ssl.create_default_context(cafile=os.environ.get("MCP_CA_FILE") or None)
+    async with httpx.AsyncClient(headers=headers, timeout=60, verify=verify) as http:
         async with streamable_http_client(url, http_client=http) as (read, write, *_):
             async with ClientSession(read, write) as s:
                 await s.initialize()
