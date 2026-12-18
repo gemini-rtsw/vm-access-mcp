@@ -37,7 +37,44 @@ class PathRules(unittest.TestCase):
         self.assertEqual(remote.check_allowed("/etc/hosts", ("/",), "cat"), "/etc/hosts")
 
     def test_allowlist(self):
-        self.assertEqual(remote.ALLOWED, {"ls", "cat", "tail", "readlink"})
+        self.assertEqual(remote.ALLOWED, {
+            "ls", "cat", "tail", "head", "wc", "grep", "readlink", "ps", "top", "uptime",
+            "hostname", "uname", "free", "df", "systemctl", "journalctl", "ss", "who", "last", "rpm"})
+        for bad in ["kill", "rm", "sh", "bash", "docker", "sudo", "tee", "find", "timeout"]:
+            self.assertNotIn(bad, remote.ALLOWED)
+
+    def test_read_only_forms(self):
+        ok = [["systemctl", "status", "--", "sshd"], ["systemctl", "is-active", "--", "a"],
+              ["rpm", "-q", "x"], ["rpm", "-qa"], ["hostname"], ["hostname", "-f"],
+              ["top", "-b", "-n", "1"], ["journalctl", "-n", "5", "--grep=--vacuum"],
+              ["journalctl", "--no-pager", "-o", "short-iso", "-n", "9", "--unit=a", "--dmesg"]]
+        bad = [["systemctl", "restart", "sshd"], ["systemctl", "stop", "x"], ["systemctl"],
+               ["rpm", "-e", "x"], ["rpm", "-i", "x"], ["hostname", "evil"], ["top"],
+               ["journalctl", "--vacuum-time=1s"], ["journalctl", "--rotate"],
+               ["journalctl", "-f"], ["journalctl", "--flush"], ["journalctl", "-o", "json", "--rotate"],
+               ["journalctl", "-n", "--rotate"], ["journalctl", "--vacuum-size=1"], ["kill", "1"], []]
+        for a in ok:
+            self.assertTrue(remote._read_only(a), a)
+        for a in bad:
+            self.assertFalse(remote._read_only(a), a)
+
+    def test_argument_checks(self):
+        self.assertEqual(remote.clean_unit("sshd.service"), "sshd.service")
+        self.assertEqual(remote.clean_unit("getty@tty1.service"), "getty@tty1.service")
+        for u in ["-x", "a b", "*", "a;b", "", "$(id)", "a/b"]:
+            with self.subTest(u=u), self.assertRaises(ToolError):
+                remote.clean_unit(u)
+        for t in ["2026-12-18", "2026-12-18 08:00", "-2h", "-30min", "today"]:
+            remote.clean_time(t, "since")
+        for t in ["--vacuum", "1h", "2026-12-18;id", "tomorrow x"]:
+            with self.subTest(t=t), self.assertRaises(ToolError):
+                remote.clean_time(t, "since")
+        for x in ["", "a\nb", "x" * 300]:
+            with self.subTest(x=x), self.assertRaises(ToolError):
+                remote.clean_text(x, "pattern")
+        for pkg in ["-e", "a b", "x;y"]:
+            with self.assertRaises(ToolError):
+                remote.clean_package(pkg)
         for argv in (["rm", "-rf", "/"], ["sh", "-c", "id"], [], ["tee", "/x"]):
             with self.subTest(argv=argv), self.assertRaises(ToolError):
                 asyncio.run(remote._run(None, argv, 10))

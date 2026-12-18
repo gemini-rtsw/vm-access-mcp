@@ -1,5 +1,5 @@
 [Unit]
-Description=vm-access-mcp MCP server (read-only ls/cat/tail on VMs over SSH)
+Description=vm-access-mcp MCP server (read-only investigation commands on VMs over SSH)
 After=docker.service network-online.target
 Requires=docker.service
 Wants=network-online.target

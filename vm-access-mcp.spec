@@ -12,7 +12,7 @@
 Name:      vm-access-mcp
 Version:   0.1.0
 Release:   1.git%{git_hash}%{?dist}
-Summary:   MCP server for read-only ls/cat/tail on VMs over SSH
+Summary:   MCP server for read-only investigation commands on VMs over SSH
 License:   Proprietary
 Source0:   %{name}-%{version}.tar.gz
 BuildArch: noarch
@@ -23,10 +23,13 @@ Requires(pre): shadow-utils
 %description
 Runs the vm-access-mcp container as a systemd service. It serves an MCP
 endpoint over HTTPS (https://<host>:8002/mcp, certificate from IT, bearer
-token required) whose tools run a fixed, read-only command allowlist (ls,
-cat, tail) on configured VMs over SSH.
-The server holds the SSH key; clients name only a host and a path, limited
-per host to configured directories.
+token required) whose tools run a fixed, read-only command allowlist on
+configured VMs over SSH, for investigating problems: files (ls, cat, head,
+tail, wc, grep), processes (ps, top), services and logs (systemctl status,
+journalctl), and host state (uptime, df, free, ss, who, last, rpm -q).
+Nothing writes, restarts or kills. The server holds the SSH key; clients
+name a host and validated arguments, and file paths are limited per host
+to configured directories.
 
 %prep
 %autosetup
@@ -71,5 +74,7 @@ exit 0
 
 %changelog
 * Thu Dec 17 2026 Hawi Stecher - 0.1.0-1
-- Initial package: list_hosts, ls, cat and tail over SSH, read-only
-  allowlist, per-host path limits, HTTPS with a bearer token.
+- Initial package: read-only investigation tools over SSH (ls, cat, head,
+  tail, wc, grep, ps, top, host_info, df, ss, who, last, systemctl status
+  and is-active, journalctl, rpm -q), per-host path limits, HTTPS with a
+  bearer token.
