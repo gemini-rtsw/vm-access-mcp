@@ -1,0 +1,15 @@
+# Deployment files hold the SSH login credentials and the MCP token.
+# They live only in the deployment directory, never in git; commit only
+# config.example.toml. (Dev runs: put them in ./config/, ignored below.)
+/config/
+config.toml
+known_hosts
+id_*
+*.key
+*.pem
+*.env
+
+/.venv/
+/rpms/
+/vm-access-mcp.service
+__pycache__/
