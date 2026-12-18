@@ -32,6 +32,10 @@ async def main(url: str, host: str, path: str) -> None:
                                    ("ls", {"host": host, "path": os.path.dirname(path)}),
                                    ("tail", {"host": host, "path": path, "lines": 3}),
                                    ("cat", {"host": host, "path": path, "max_bytes": 40}),
+                                   ("host_info", {"host": host}),
+                                   ("ps", {"host": host, "match": "sshd", "limit": 3}),
+                                   ("systemctl_is_active", {"host": host, "units": ["sshd"]}),
+                                   ("grep", {"host": host, "path": path, "pattern": "1", "max_count": 2}),
                                    ("cat", {"host": host, "path": "/etc/shadow"})]:
                     r = await s.call_tool(name, args)
                     body = r.structured_content if r.structured_content is not None else \

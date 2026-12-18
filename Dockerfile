@@ -1,4 +1,4 @@
-# vm-access-mcp: MCP server that runs read-only commands (ls, cat, tail) on
+# vm-access-mcp: MCP server that runs read-only investigation commands on
 # VMs over SSH. The SSH credentials are mounted read-only at /config from the
 # deployment directory; they are never in the image.
 FROM python:3.12-slim

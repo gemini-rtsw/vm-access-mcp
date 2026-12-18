@@ -4,16 +4,40 @@ An MCP server that lets Claude sessions run a small, fixed set of **read-only**
 commands on VMs over SSH. The server holds the SSH login; a session only names
 a host and a path, and never sees a key or password.
 
-| Tool | Runs on the VM | Where |
+For investigating problems: files, processes, services, logs and logins.
+Nothing writes, restarts, kills or changes state.
+
+| Tool | Runs on the VM | Limits |
 |---|---|---|
 | `list_hosts` | nothing: lists the configured hosts and their allowed paths | |
-| `ls` | `ls -la --time-style=long-iso -- <path>` | under the host's `read_paths` |
-| `cat` | `cat -- <path>` (first `max_bytes`, default 64 KiB) | under the host's `read_paths` |
-| `tail` | `tail -n <lines> -- <path>` (at most 5000 lines, no follow) | under the host's `log_paths` |
+| `ls` | `ls -la --time-style=long-iso -- <path>` | under `read_paths` |
+| `cat` | `cat -- <path>` | under `read_paths`; first `max_bytes` (64 KiB) |
+| `tail` | `tail -n <lines> -- <path>` | under `log_paths`; 5000 lines, no follow |
+| `head` | `head -n <lines> -- <path>` | under `read_paths` or `log_paths`; 5000 lines |
+| `wc` | `wc -l -c -- <path>` | under `read_paths` or `log_paths` |
+| `grep` | `grep -n -H -I -m <n> -F\|-E [-i] [-r] -e <pattern> -- <path>` | under `read_paths` or `log_paths`; 5000 matches per file; `-r` does not follow symlinks |
+| `host_info` | `uptime`, `hostname -f`, `uname -a`, `free -m` | |
+| `df` | `df -hPT`, `df -iP` | |
+| `ps` | `ps -eww -o pid,ppid,user,stat,etime,pcpu,pmem,rss,args --sort=-pcpu` | filtered here by `match`; 2000 lines |
+| `top` | `top -b -n 1 -w 200` | one pass; summary plus `limit` (500) processes |
+| `ss` | `ss -tulnp` | process names only for the login's own processes |
+| `who` | `who -H` | |
+| `last` | `last -F -w -n <n>` | 500 entries |
+| `systemctl_status` | `systemctl status --no-pager --full --lines=<n> -- <unit>` | one plain unit name; 200 journal lines |
+| `systemctl_is_active` | `systemctl is-active -- <units>` | 50 units |
+| `journalctl` | `journalctl --no-pager -o short-iso -n <n> [--unit=] [--since=] [--until=] [--priority=] [--grep=] [--dmesg]` | 5000 lines; no follow; times and priorities validated |
+| `rpm_query` | `rpm -q <name>`, or `rpm -qa --qf ...` filtered here by `match` | |
 
 That table is the whole allowlist (`ALLOWED` in `src/remote.py`, plus
 `readlink -e`, used internally to resolve symlinks before the path check).
-Anything that writes gets added later, on purpose, as its own tool.
+`remote._read_only` checks again, independently of the tool code, that
+`systemctl` gets only `status`/`is-active`, `rpm` only `-q`/`-qa`, `hostname`
+no name, `top` batch mode, and `journalctl` only the options above. Every
+command runs under `timeout` on the VM, so it ends there too. Anything that
+writes gets added later, on purpose, as its own tool.
+
+Deliberately left out: anything that needs root or sudo, and `docker`
+(the Docker socket is root on the host).
 
 ## Deployment and scope
 
@@ -44,6 +68,8 @@ Until then, configure dev/test VMs only.
 - SSH: the host key must match `known_hosts`; no agent, no forwarding, no
   `~/.ssh/config`, key authentication only. Logging in as `root` is refused.
   Use a dedicated low-privilege account on each VM: it is the real boundary.
+  Put it in the `systemd-journal` group so `journalctl` and
+  `systemctl_status` can show system logs (read-only); nothing else.
 - Output is capped (`MAX_OUTPUT_BYTES`), each command times out
   (`CMD_TIMEOUT_S`), and at most `MAX_CONCURRENT` run at once.
 - The endpoint is HTTPS only: the server refuses to start without a valid
